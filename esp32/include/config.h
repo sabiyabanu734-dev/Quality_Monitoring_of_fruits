@@ -28,15 +28,15 @@
 // Wi-Fi
 // ==========================================
 
-#define WIFI_SSID "YOUR_WIFI_SSID"
-#define WIFI_PASSWORD "YOUR_WIFI_PASSWORD"
+#define WIFI_SSID "Sabiya Banu"
+#define WIFI_PASSWORD "sabiya734"
 
 
 // ==========================================
 // Node.js Backend
 // ==========================================
 
-#define SERVER_URL "http://10.226.188.214:5000/api/sensor-data"
+#define SERVER_URL "http://10.219.133.214:5000/api/sensor-data"
 
 
 // ==========================================

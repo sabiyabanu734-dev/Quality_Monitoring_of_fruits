@@ -1,86 +1,139 @@
-# Quality Monitoring of Fruits
+# Fruit Quality Monitoring System
 
-A fruit-quality monitoring project with a React dashboard, an Express API backed by Firebase/Firestore, and ESP32 firmware for DHT11 and CCS811 sensors.
+An IoT-based banana freshness monitoring system. An ESP32 reads temperature,
+humidity, eCO2, and TVOC values, sends them to a Node.js API, and stores the
+readings in Firebase Firestore. A React dashboard displays sensor values,
+derived fruit status, analytics, and alerts.
 
-## Project structure
+## What Has Been Implemented
 
-```text
-fruit_monitoring_system/  React dashboard used in the run steps below
-backend/                  Express API and Firebase Admin integration
-esp32/                    PlatformIO firmware for ESP32
-Frontend/                 Separate Vite/Firebase scaffold
-```
+- ESP32 firmware using a DHT11 temperature/humidity sensor.
+- ESP32 firmware using an Adafruit CCS811 air-quality sensor for eCO2 and TVOC.
+- Wi-Fi connection and periodic HTTP POST requests from the ESP32.
+- Express backend listening on port `5000`.
+- Firestore persistence and retrieval of sensor readings in the `sensor-data`
+    collection.
+- A React/Vite dashboard that polls the backend for readings every five seconds
+    and calculates the displayed fruit status from available sensor values.
+- Firebase Cloud Messaging token registration in `fcmTokens`.
+- React/Vite dashboard with login, fruit cards, freshness ring, alerts,
+    analytics, profile/settings views, data download, and responsive styling.
+- The backend also contains banana-status and shelf-life helper functions;
+    the current sensor-data route stores the submitted payload without invoking
+    those helpers.
 
-`Frontend/` is a separate scaffold; the runnable dashboard is in `fruit_monitoring_system/`.
-
-## System flow
+## System Flow
 
 ```text
 DHT11 + CCS811
-      |
-      v
-ESP32 -- POST /api/sensor-data --> Express API
-                                      |
-                                      v
-                         Validate readings and calculate
-                         banana status and prediction
-                                      |
-                                      v
-                         Firestore: sensorData
-
-React dashboard -- polls GET /api/sensor-data --> Express API
-
-Status changes can also trigger FCM notifications for registered tokens.
+            |
+            v
+ESP32 --HTTP POST /api/sensor-data--> Node.js + Express
+            |
+            v
+Firestore: sensor-data
+            |
+            v
+React dashboard polls API and derives display status
 ```
 
-## Requirements
-
-- Node.js 18 or newer and npm
-- A Firebase project and a Firebase Admin service-account JSON file
-- An ESP32 development board, PlatformIO Core (or the VS Code PlatformIO extension), and the sensor libraries listed in `esp32/platformio.ini`
-
-## Configure Firebase
-
-Create or select a Firebase project with Firestore enabled. Create a service-account key in Firebase Console and save it locally as:
+## Project Structure
 
 ```text
-backend/firebase/serviceAccountKey.json
+backend/
+    firebase/serviceAccountKey.json   Firebase Admin credentials (local only)
+    src/server.js                     Express server
+    src/config/                       Firebase and banana thresholds
+    src/routes/                       Sensor and notification endpoints
+    src/services/                     Status, shelf-life, and notification logic
+
+esp32/
+    platformio.ini                    PlatformIO board and library setup
+    include/config.h                  Wi-Fi, backend URL, pins, and interval
+    lib/sensors/                      Sensor helper files
+    src/main.cpp                      ESP32 firmware entry point
+
+Frontend/
+    src/App.jsx                       Login/dashboard application entry point
+    src/pages/                        Login and dashboard pages
+    src/assests/components/            Dashboard UI components
+    src/services/                     Firebase, API, and local-auth services
+    src/utils/                        Status and sensor-data helpers
 ```
 
-The backend requires this file at startup. It is ignored by Git; do not commit or share it.
+## Prerequisites
 
-Create a Firebase web app and enable Cloud Messaging. For browser push
-notifications, create
-`fruit_monitoring_system/.env.local` from `.env.example` and fill in the Firebase
-web app values and VAPID key. The Firebase config in
-`fruit_monitoring_system/public/firebase-messaging-sw.js` must use the same
-project values. In PowerShell, create the local environment file with:
+- Node.js 18 or newer and npm.
+- PlatformIO Core or VS Code with the PlatformIO extension.
+- An ESP32 development board.
+- DHT11 sensor and CCS811 sensor.
+- A Firebase project with Firestore enabled.
+- A Firebase service-account JSON file for the backend.
+- A 2.4 GHz Wi-Fi network available to the ESP32.
 
-```powershell
-cd fruit_monitoring_system
-Copy-Item .env.example .env.local
-```
+## Firebase Setup
 
-## Run the backend
+1. Create or select a Firebase project.
+2. Enable Cloud Firestore.
+3. Create a Firebase web app and copy its configuration values.
+4. Download a Firebase Admin SDK service-account key.
+5. Save the service-account file as:
 
-From the repository root, open a terminal:
+     ```text
+     backend/firebase/serviceAccountKey.json
+     ```
+
+     Do not commit this file or expose it publicly. It grants administrative
+     access to the Firebase project.
+
+6. Create `Frontend/.env.local` with the web app values and backend URL:
+
+     ```env
+     VITE_API_BASE_URL=http://localhost:5000
+     VITE_FIREBASE_API_KEY=your_api_key
+     VITE_FIREBASE_AUTH_DOMAIN=your_project.firebaseapp.com
+     VITE_FIREBASE_PROJECT_ID=your_project_id
+     VITE_FIREBASE_STORAGE_BUCKET=your_storage_bucket
+     VITE_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
+     VITE_FIREBASE_APP_ID=your_app_id
+     VITE_FIREBASE_MEASUREMENT_ID=your_measurement_id
+     VITE_FIREBASE_VAPID_KEY=your_web_push_vapid_key
+     ```
+
+     `VITE_API_BASE_URL` defaults to `http://localhost:5000`. Firebase web
+     configuration and the VAPID key are needed for browser push-notification
+     features; the dashboard login uses local browser storage.
+
+## Run the Backend
+
+Open a terminal at the repository root:
 
 ```powershell
 cd backend
-npm install
+npm ci
 node .\src\server.js
 ```
 
-The checked-in backend lockfile does not contain the dependency tree, so use
-`npm install` rather than `npm ci` for the backend.
+The API is available at `http://localhost:5000`.
 
-The API listens on port `5000`. In another terminal, check that it is running:
+Check that the server is running:
 
 ```powershell
 Invoke-RestMethod http://localhost:5000/
 ```
 
-To send a test sensor reading (requires a working Firebase configuration):
+Expected response:
+
+```json
+{
+    "success": true,
+    "message": "Fruit Quality Monitoring Backend is running"
+}
+```
+
+The backend requires `backend/firebase/serviceAccountKey.json` at startup.
+
+To submit a test reading (this requires a working Firebase configuration):
 
 ```powershell
 Invoke-RestMethod -Method Post `
@@ -89,51 +142,53 @@ Invoke-RestMethod -Method Post `
   -Body '{"temperature":22,"humidity":60,"co2":400,"tvoc":10}'
 ```
 
-Available backend routes:
+## Run the Frontend
 
-- `GET /` — backend health check
-- `POST /api/sensor-data` — submit temperature, humidity, CO2, and TVOC readings
-- `GET /api/sensor-data` — retrieve saved readings, newest first
-- `POST /api/notifications/register-token` — register an FCM token
-
-`POST /api/sensor-data` requires all four sensor fields and converts them to
-numbers. It returns `400` if a field is missing or is not numeric. Valid
-readings are classified, saved to the `sensorData` Firestore collection with
-their status and prediction, and may trigger an FCM notification when the
-current or predicted status changes. The first reading also triggers a
-notification if its status is `spoiling` or `spoiled`.
-
-## Run the dashboard
-
-Open a second terminal from the repository root:
+In a second terminal:
 
 ```powershell
-cd fruit_monitoring_system
+cd Frontend
 npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite. For a production build and local preview:
+Open the URL printed by Vite, normally `http://localhost:5173`.
+
+For a production build:
 
 ```powershell
 npm run build
 npm run preview
 ```
 
-The dashboard polls `GET /api/sensor-data` every five seconds and displays
-readings saved by the backend. Its login is a local demo stored in browser
-storage; it is not production authentication. Enable browser notifications in
-the dashboard to register its FCM token with the backend.
+## Configure and Upload the ESP32
 
-## Build, upload, and monitor the ESP32
+Edit `esp32/include/config.h` before uploading. Set:
 
-Install PlatformIO Core if it is not already installed:
+- `WIFI_SSID` to the Wi-Fi network name.
+- `WIFI_PASSWORD` to the Wi-Fi password.
+- `SERVER_URL` to the backend computer's LAN IP, for example
+    `http://192.168.1.20:5000/api/sensor-data`.
+
+Use the computer's local network IP, not `localhost`, because `localhost` on
+the ESP32 refers to the ESP32 itself. The computer and ESP32 must be on the
+same network, and the backend port must be reachable through the firewall.
+
+Current hardware configuration:
+
+| Component | Connection |
+| --- | --- |
+| DHT11 data | GPIO 4 |
+| CCS811 SDA | GPIO 21 |
+| CCS811 SCL | GPIO 22 |
+| Serial monitor | 115200 baud |
+| Sensor interval | 5000 ms |
+
+If PlatformIO Core is not installed, install it with:
 
 ```powershell
 python -m pip install --upgrade platformio
 ```
-
-Before flashing, set `WIFI_SSID` and `WIFI_PASSWORD` in `esp32/include/config.h` for your local Wi-Fi. Set `SERVER_URL` to the computer's LAN IPv4 address and keep the path `/api/sensor-data`, for example `http://<computer-lan-ip>:5000/api/sensor-data`. Find the address with `ipconfig`; the ESP32 cannot reach a server using `localhost`. Keep real Wi-Fi credentials out of commits.
 
 From the repository root:
 
@@ -144,32 +199,72 @@ pio run -e esp32dev -t upload
 pio device monitor -e esp32dev
 ```
 
-The serial monitor runs at `115200` baud. PlatformIO installs the dependencies from `platformio.ini` during the first build. Close the monitor before uploading again.
-
-The firmware sends JSON in this shape:
+The firmware waits during startup, initializes both sensors, connects to
+Wi-Fi, reads the sensors every five seconds, and posts JSON like this:
 
 ```json
 {
-  "temperature": 22.0,
-  "humidity": 60.0,
-  "co2": 400,
-  "tvoc": 10,
-  "fruit": "Unknown"
+    "temperature": 24.5,
+    "humidity": 62.0,
+    "co2": 650,
+    "tvoc": 12,
+    "fruit": "Unknown"
 }
 ```
 
-The backend uses the four numeric sensor fields; it assigns the stored fruit
-name as `banana`.
+## API Endpoints
 
-## Banana status and prediction
+### `GET /`
 
-The backend classifies temperature, humidity, CO2, and TVOC using
-`backend/src/config/fruitThresholds.js`. Each `fresh` parameter adds 0 points,
-each `spoiling` parameter adds 1 point, and each `spoiled` parameter adds 2
-points. A total of 0 is `fresh`, 1–3 is `spoiling`, and 4 or more is `spoiled`.
-Individual parameter statuses are also saved with each reading.
+Health check for the backend.
 
-The status helper returns these fixed predictions:
+### `POST /api/sensor-data`
+
+Accepts a JSON payload and stores it in Firestore's `sensor-data` collection
+with a server timestamp. For example:
+
+```json
+{
+    "temperature": 24.5,
+    "humidity": 62,
+    "co2": 650,
+    "tvoc": 12
+}
+```
+
+The current route does not validate or convert sensor values, calculate fruit
+status, or send a notification as part of the POST request.
+
+### `GET /api/sensor-data`
+
+Returns stored readings from `sensor-data`, ordered by timestamp from newest
+to oldest. The dashboard polls this endpoint every five seconds.
+
+### `POST /api/notifications/register-token`
+
+Registers a browser/device FCM token:
+
+```json
+{
+    "token": "firebase-cloud-messaging-token"
+}
+```
+
+## Freshness Logic
+
+The backend contains status and shelf-life helpers, with thresholds in
+`backend/src/config/fruitThresholds.js`. These helpers are not currently called
+by the sensor-data route. The dashboard derives a display status from sensor
+values in `Frontend/src/utils/status.js` when a reading has no explicit status.
+
+- `fresh` contributes `0` points.
+- `spoiling` contributes `1` point.
+- `spoiled` contributes `2` points.
+- Total score `0` means `fresh`.
+- Total score `1` to `3` means `spoiling`.
+- Total score `4` or more means `spoiled`.
+
+The backend status helper's prediction rules return:
 
 | Current status | Estimated days | Predicted status | Confidence |
 | --- | ---: | --- | ---: |
@@ -177,39 +272,59 @@ The status helper returns these fixed predictions:
 | Spoiling | 2 | Spoiled | 80% |
 | Spoiled | 0 | Spoiled | 95% |
 
-`backend/src/services/shelfLife.js` contains a separate sensor-based shelf-life
-helper; the current sensor route uses the fixed predictions above.
+## Firestore Collections
 
-## Firestore collections
+### `sensor-data`
 
-- `sensorData` stores sensor readings, the fruit name, current and predicted
-  status, estimated days, confidence, per-parameter statuses, notification
-  state, and timestamp.
-- `fcmTokens` stores registered FCM tokens and their creation time.
+Stores the submitted reading fields and a server timestamp. The current API
+route does not add calculated status or prediction fields.
 
-The frontend is the `fruit_monitoring_system/` app. `Frontend/` remains a
-separate scaffold.
+### `fcmTokens`
 
-## Hardware connections
+Stores registered browser notification tokens and their creation time. The
+token-registration endpoint is available, but the dashboard does not currently
+register its FCM token with the backend automatically.
 
-| Component | Connection |
-| --- | --- |
-| DHT11 data | GPIO 4 |
-| CCS811 SDA | GPIO 21 |
-| CCS811 SCL | GPIO 22 |
-| Serial monitor | 115200 baud |
-| Sensor interval | 5000 ms |
+## Troubleshooting
 
-Use the computer's LAN IP in `SERVER_URL`, not `localhost`; the ESP32 and
-backend computer must be on the same network, and TCP port `5000` must be
-reachable through the firewall.
+- **Backend does not start:** verify that
+    `backend/firebase/serviceAccountKey.json` exists and is valid.
+- **ESP32 cannot reach the API:** replace `SERVER_URL` with the host
+    computer's LAN IP, keep both devices on the same network, and allow TCP
+    port `5000` through the firewall.
+- **No dashboard readings:** check that the backend is running, Firestore is
+    enabled, and `VITE_API_BASE_URL` points to the backend.
+- **No push notifications:** use HTTPS or `localhost`, provide
+    `VITE_FIREBASE_VAPID_KEY`, allow browser notifications, and confirm that the
+    service worker at `/firebase-messaging-sw.js` is registered.
+- **CCS811 is not detected:** check power, ground, SDA, SCL, and the sensor's
+    WAK connection.
+- **DHT11 readings fail:** check the data wire, power, ground, and the GPIO 4
+    setting in `config.h`.
 
-## Security
+## Security Notes
 
-- Do not commit `.env` files, Firebase service-account JSON files, API keys, or Wi-Fi passwords.
-- The checked-in ESP32 configuration contains placeholder Wi-Fi values; set local values before flashing and do not commit real credentials.
-- Rotate credentials if they have been exposed.
+- Never commit `backend/firebase/serviceAccountKey.json`.
+- Do not share Wi-Fi passwords or Firebase private credentials.
+- Never commit real Wi-Fi credentials from `esp32/include/config.h`.
+- Configure restrictive Firestore security rules before deploying publicly.
 
-## License
+## Development Commands Summary
 
-This project is for educational and research use.
+```powershell
+# Backend
+cd backend
+npm ci
+node src/server.js
+
+# Frontend
+cd Frontend
+npm ci
+npm run dev
+
+# ESP32
+cd esp32
+pio run -e esp32dev
+pio run -e esp32dev -t upload
+pio device monitor -e esp32dev
+```
