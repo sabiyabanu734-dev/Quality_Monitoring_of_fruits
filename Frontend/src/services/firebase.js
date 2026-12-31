@@ -217,6 +217,12 @@ export const requestFirebaseNotificationPermission =
     }
 
 
+    console.log(
+      "FCM Token:",
+      token
+    );
+
+
     return token;
 
   };

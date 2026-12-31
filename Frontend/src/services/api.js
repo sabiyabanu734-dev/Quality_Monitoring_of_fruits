@@ -1,31 +1,6 @@
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:5000";
 
-export const registerNotificationToken = async (token) => {
-  const response = await fetch(
-    `${API_BASE_URL}/api/notifications/register-token`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ token }),
-    }
-  );
-
-  if (!response.ok) {
-    throw new Error(`Backend error: ${response.status}`);
-  }
-
-  const result = await response.json();
-
-  if (!result.success) {
-    throw new Error(result.message || "Failed to register notification token");
-  }
-
-  return result;
-};
-
 export const fetchFruitData = async () => {
   const response = await fetch(`${API_BASE_URL}/api/sensor-data`);
 
@@ -39,19 +14,7 @@ export const fetchFruitData = async () => {
     throw new Error("Invalid backend response");
   }
 
-  return result.data.map((fruit) => {
-    const fruitName = fruit.fruit_type || fruit.name || fruit.fruit;
-
-    if (typeof fruitName !== "string" || !fruitName) {
-      return fruit;
-    }
-
-    return {
-      ...fruit,
-      fruit_type:
-        fruitName.charAt(0).toUpperCase() + fruitName.slice(1),
-    };
-  });
+  return result.data;
 };
 
 export const subscribeToFruitData = (onData, onError) => {

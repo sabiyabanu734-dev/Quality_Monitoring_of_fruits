@@ -1,7 +1,4 @@
-import {
-  registerNotificationToken,
-  subscribeToFruitData,
-} from "../services/api";
+import { subscribeToFruitData } from "../services/api";
 import { useEffect, useMemo, useState } from "react";
 
 
@@ -571,7 +568,10 @@ export default function Dashboard({
         const token =
           await requestFirebaseNotificationPermission();
 
-        await registerNotificationToken(token);
+        console.log(
+          "FCM token:",
+          token
+        );
 
         setPushStatus(
           "Push notifications enabled"
