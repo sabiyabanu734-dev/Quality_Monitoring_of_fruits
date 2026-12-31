@@ -1,78 +1,56 @@
+import { getFruitStatus, getStatusTokens, getSensorReadings, getPrediction } from "../../utils/status";
+import FreshnessRing from "./FreshnessRing";
 import SensorRow from "./SensorRow";
 
-export default function FruitCard({
-  fruit,
-  fruitImages,
-  getStatusColor,
-  getBorderColor,
-}) {
+export default function FruitCard({ fruit, fruitImages, selected = false, onSelect }) {
+  const status = getFruitStatus(fruit);
+  const tokens = getStatusTokens(status);
+  const displayName = fruit.fruit_type || fruit.name || fruit.id || "Fruit";
+  const imageSrc =
+    fruit.image ||
+    fruitImages?.[fruit.fruit_type] ||
+    "https://images.unsplash.com/photo-1512621776951-a57141f2eefd?q=80&w=600&auto=format&fit=crop";
+
+  const readings = getSensorReadings(fruit);
+  const prediction = getPrediction(fruit);
+
   return (
-    <div
-      className={`bg-gray-900 border ${getBorderColor(
-        fruit.freshness_status
-      )} rounded-3xl p-5 shadow-xl`}
+    <button
+      type="button"
+      onClick={onSelect}
+      className={`w-full rounded-3xl p-5 text-left shadow-glass transition-all duration-300 hover:-translate-y-0.5 ${
+        selected ? "glass-panel-strong ring-1 ring-brand-violet/50" : "glass-panel"
+      }`}
+      style={{ borderColor: selected ? tokens.ring : undefined }}
     >
-      <div className="flex justify-between items-center mb-4">
-        <h3 className="text-xl font-bold">
-          {fruit.fruit_type}
-        </h3>
-
-        <div
-          className={`${getStatusColor(
-            fruit.freshness_status
-          )} px-3 py-1 rounded-full text-sm`}
-        >
-          {fruit.freshness_status}
-        </div>
-      </div>
-
-      <div className="flex justify-center mb-5">
+      <div className="flex items-center gap-4">
         <img
-          src={fruitImages[fruit.fruit_type]}
-          alt={fruit.fruit_type}
-          className="w-32 h-32 rounded-3xl object-cover"
+          src={imageSrc}
+          alt={displayName}
+          className="h-16 w-16 shrink-0 rounded-2xl object-cover ring-1 ring-white/10"
         />
-      </div>
-
-      <div className="mb-5">
-        <div className="flex justify-between text-sm mb-2">
-          <span>Spoilage</span>
-          <span>{fruit.spoilage_level}%</span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="font-display truncate text-lg font-semibold text-primary">{displayName}</h3>
+            <span
+              className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide ${tokens.soft} ${tokens.text}`}
+            >
+              {status}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-faint">
+            Predicted: <span className="capitalize text-muted">{prediction.predictedStatus || "--"}</span>
+          </p>
         </div>
-
-        <div className="w-full bg-gray-700 h-3 rounded-full overflow-hidden">
-          <div
-            className={`${getStatusColor(
-              fruit.freshness_status
-            )} h-3 rounded-full`}
-            style={{
-              width: `${fruit.spoilage_level}%`,
-            }}
-          />
-        </div>
+        <FreshnessRing status={status} confidence={prediction.confidence} estimatedDays={prediction.estimatedDays} size={64} />
       </div>
 
-      <div className="space-y-2">
-        <SensorRow
-          label="🌡 Temp"
-          value={`${fruit.sensor_temperature}°C`}
-        />
-
-        <SensorRow
-          label="💧 Humidity"
-          value={`${fruit.sensor_humidity}%`}
-        />
-
-        <SensorRow
-          label="🧪 TVOC"
-          value={`${fruit.gas_tvoc} ppm`}
-        />
-
-        <SensorRow
-          label="🫧 eCO2"
-          value={`${fruit.eco2_level} ppm`}
-        />
+      <div className="mt-4 divide-glass">
+        <SensorRow label="🌡 Temperature" value={readings.temperature ?? "--"} unit="°C" />
+        <SensorRow label="💧 Humidity" value={readings.humidity ?? "--"} unit="%" />
+        <SensorRow label="🫧 CO2" value={readings.co2 ?? "--"} unit="ppm" />
+        <SensorRow label="🧪 TVOC" value={readings.tvoc ?? "--"} unit="ppb" />
       </div>
-    </div>
+    </button>
   );
 }

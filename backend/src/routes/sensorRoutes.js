@@ -17,6 +17,33 @@ const {
 // POST SENSOR DATA
 // =====================================================
 
+router.get("/sensor-data", async (req, res) => {
+    try {
+        const snapshot = await db
+            .collection("sensorData")
+            .orderBy("timestamp", "desc")
+            .get();
+
+        const data = snapshot.docs.map((doc) => ({
+            id: doc.id,
+            ...doc.data()
+        }));
+
+        res.status(200).json({
+            success: true,
+            data
+        });
+    } catch (error) {
+        console.error("Error fetching sensor data:", error);
+
+        res.status(500).json({
+            success: false,
+            message: "Failed to fetch sensor data",
+            error: error.message
+        });
+    }
+});
+
 router.post("/sensor-data", async (req, res) => {
 
     try {

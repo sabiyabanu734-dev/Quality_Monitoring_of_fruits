@@ -1,11 +1,8 @@
-export default function MiniCard({ title, value, color }) {
+export default function MiniCard({ title, value, color = "text-primary" }) {
   return (
-    <div className="bg-gray-900 border border-gray-800 rounded-3xl p-5">
-      <h3 className="text-lg font-semibold mb-4">{title}</h3>
-
-      <div className={`text-4xl font-bold ${color}`}>
-        {value}
-      </div>
+    <div className="glass-panel rounded-3xl p-5">
+      <h3 className="text-sm font-semibold text-muted">{title}</h3>
+      <div className={`font-display mt-3 text-3xl font-bold ${color}`}>{value}</div>
     </div>
   );
 }

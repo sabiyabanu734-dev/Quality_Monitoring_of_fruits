@@ -1,473 +1,1915 @@
-import { useState } from "react";
+import {
+  registerNotificationToken,
+  subscribeToFruitData,
+} from "../services/api";
+import { useEffect, useMemo, useState } from "react";
 
-export default function Dashboard() {
-  const [fruits, setFruits] = useState([
-    {
-      id: 1,
-      name: "Apple",
-      status: "Fresh",
-      spoilage: 18,
-      temp: 27,
-      humidity: 62,
-      gas: 103,
-      image:
-        "https://images.unsplash.com/photo-1567306226416-28f0efdc88ce?q=80&w=600",
-    },
 
-    {
-      id: 2,
-      name: "Banana",
-      status: "Spoiling",
-      spoilage: 55,
-      temp: 31,
-      humidity: 74,
-      gas: 965,
-      image:
-        "https://images.unsplash.com/photo-1603833665858-e61d17a86224?q=80&w=600",
-    },
+import AlertBox from "../assests/components/AlertBox";
+import FreshnessRing from "../assests/components/FreshnessRing";
+import FruitCard from "../assests/components/FruitCard";
+import StatCard from "../assests/components/StatCard";
 
-    {
-      id: 3,
-      name: "Orange",
-      status: "Fresh",
-      spoilage: 24,
-      temp: 26,
-      humidity: 60,
-      gas: 210,
-      image:
-        "https://images.unsplash.com/photo-1580052614034-c55d20bfee3b?q=80&w=600",
-    },
 
-    {
-      id: 4,
-      name: "Mango",
-      status: "Spoiled",
-      spoilage: 82,
-      temp: 35,
-      humidity: 78,
-      gas: 1240,
-      image:
-        "https://images.unsplash.com/photo-1553279768-865429fa0078?q=80&w=600",
-    },
-  ]);
 
-  const [showModal, setShowModal] = useState(false);
+import {
+  requestFirebaseNotificationPermission,
+  onForegroundMessage,
+} from "../services/firebase";
 
-  const [newFruit, setNewFruit] = useState({
-    name: "",
-    status: "Fresh",
-    spoilage: "",
-    temp: "",
-    humidity: "",
-    gas: "",
-    image: "",
+import {
+  getFruitStatus,
+  getSensorReadings,
+  getPrediction,
+  getStatusTokens,
+} from "../utils/status";
+
+
+// =========================================================
+// FRUIT IMAGES
+// =========================================================
+
+const fruitImages = {
+  Apple:
+    "https://images.unsplash.com/photo-1567306226416-28f0efdc88ce?q=80&w=600&auto=format&fit=crop",
+
+  Banana:
+    "https://images.unsplash.com/photo-1603833665858-e61d17a86224?q=80&w=600&auto=format&fit=crop",
+
+  Orange:
+    "https://images.unsplash.com/photo-1580052614034-c55d20bfee3b?q=80&w=600&auto=format&fit=crop",
+
+  Mango:
+    "https://images.unsplash.com/photo-1553279768-865429fa0078?q=80&w=600&auto=format&fit=crop",
+};
+
+
+// =========================================================
+// NAVIGATION
+// =========================================================
+
+const navItems = [
+  {
+    key: "overview",
+    label: "Home",
+  },
+  {
+    key: "details",
+    label: "Fruit Details",
+  },
+  {
+    key: "analytics",
+    label: "Analytics",
+  },
+  {
+    key: "profile",
+    label: "Profile",
+  },
+  {
+    key: "settings",
+    label: "Settings",
+  },
+];
+
+
+// =========================================================
+// SECTION COPY
+// =========================================================
+
+const sectionCopy = {
+  overview: {
+    title: "Overview",
+    body:
+      "A live summary of current fruit telemetry, health signals, and quick actions.",
+  },
+
+  details: {
+    title: "Fruit Details",
+    body:
+      "Inspect each fruit's raw sensor readings and spoilage prediction in a rich detail view.",
+  },
+
+  analytics: {
+    title: "Analytics",
+    body:
+      "Review fruit health distribution and current sensor conditions.",
+  },
+
+  profile: {
+    title: "Profile",
+    body:
+      "Account details, logout, and quick status information.",
+  },
+
+  settings: {
+    title: "Settings",
+    body:
+      "Control theme, notifications, and dashboard preferences.",
+  },
+};
+
+
+// =========================================================
+// BUILD ALERTS
+// =========================================================
+
+const buildAlerts = (fruitList) => {
+  const warnings = [];
+  const lifespans = [];
+
+  fruitList.forEach((fruit) => {
+    const name =
+      fruit.fruit_type ||
+      fruit.name ||
+      fruit.id ||
+      "Fruit";
+
+    const status = getFruitStatus(fruit);
+
+    const {
+      humidity,
+      co2,
+      tvoc,
+    } = getSensorReadings(fruit);
+
+    const {
+      estimatedDays,
+      predictedStatus,
+    } = getPrediction(fruit);
+
+
+    // -----------------------------------------------------
+    // SPOILING
+    // -----------------------------------------------------
+
+    if (status === "Spoiling") {
+      warnings.push({
+        kind: "warning",
+        message: `⚠ ${name} is spoiling${
+          predictedStatus
+            ? ` — predicted ${predictedStatus}`
+            : ""
+        }`,
+      });
+    }
+
+
+    // -----------------------------------------------------
+    // SPOILED
+    // -----------------------------------------------------
+
+    if (status === "Spoiled") {
+      warnings.push({
+        kind: "warning",
+        message: `⚠ ${name} has spoiled`,
+      });
+    }
+
+
+    // -----------------------------------------------------
+    // HUMIDITY
+    // -----------------------------------------------------
+
+    if (Number(humidity) > 80) {
+      warnings.push({
+        kind: "warning",
+        message: `⚠ ${name} humidity is high (${humidity}%)`,
+      });
+    }
+
+
+    // -----------------------------------------------------
+    // TVOC
+    // -----------------------------------------------------
+
+    if (Number(tvoc) > 1000) {
+      warnings.push({
+        kind: "warning",
+        message: `⚠ ${name} TVOC level is high (${tvoc} ppb)`,
+      });
+    }
+
+
+    // -----------------------------------------------------
+    // CO2
+    // -----------------------------------------------------
+
+    if (Number(co2) > 1800) {
+      warnings.push({
+        kind: "warning",
+        message: `⚠ ${name} CO2 level is high (${co2} ppm)`,
+      });
+    }
+
+
+    // -----------------------------------------------------
+    // SHELF LIFE
+    // -----------------------------------------------------
+
+    if (
+      estimatedDays !== null &&
+      estimatedDays !== undefined &&
+      estimatedDays !== ""
+    ) {
+      const days = Number(estimatedDays);
+
+      if (!Number.isNaN(days)) {
+        lifespans.push({
+          kind: days <= 1 ? "warning" : "info",
+
+          message:
+            days <= 0
+              ? `🕒 ${name}: shelf life has run out`
+              : `🕒 ${name}: ~${days} day${
+                  days === 1 ? "" : "s"
+                } of shelf life left`,
+        });
+      }
+    }
   });
 
-  const getBorder = (status) => {
-    switch (status) {
-      case "Fresh":
-        return "border-green-500";
 
-      case "Spoiling":
-        return "border-yellow-500";
+  // -------------------------------------------------------
+  // REMOVE DUPLICATE ALERTS
+  // -------------------------------------------------------
 
-      case "Spoiled":
-        return "border-red-500";
+  const seen = new Set();
 
-      default:
-        return "border-gray-500";
-    }
-  };
+  return [...warnings, ...lifespans]
+    .filter((alert) => {
+      if (seen.has(alert.message)) {
+        return false;
+      }
 
-  const getBadge = (status) => {
-    switch (status) {
-      case "Fresh":
-        return "bg-green-500";
+      seen.add(alert.message);
 
-      case "Spoiling":
-        return "bg-yellow-500";
+      return true;
+    })
+    .slice(0, 8);
+};
 
-      case "Spoiled":
-        return "bg-red-500";
 
-      default:
-        return "bg-gray-500";
-    }
-  };
+// =========================================================
+// DOWNLOAD FRUIT DATA
+// =========================================================
 
-  const addFruit = () => {
-    if (!newFruit.name) return;
+const downloadFruitData = (fruits) => {
+  if (!fruits || fruits.length === 0) {
+    alert("No fruit data available to download.");
+    return;
+  }
 
-    const fruit = {
-      ...newFruit,
-      id: Date.now(),
+
+  const rows = fruits.map((fruit) => {
+    const readings = getSensorReadings(fruit);
+    const prediction = getPrediction(fruit);
+
+    return {
+      ID: fruit.id || "",
+
+      Fruit:
+        fruit.fruit_type ||
+        fruit.name ||
+        "",
+
+      Status:
+        getFruitStatus(fruit) || "",
+
+      Temperature:
+        readings.temperature ?? "",
+
+      Humidity:
+        readings.humidity ?? "",
+
+      CO2:
+        readings.co2 ?? "",
+
+      TVOC:
+        readings.tvoc ?? "",
+
+      Confidence:
+        prediction.confidence ?? "",
+
+      PredictedStatus:
+        prediction.predictedStatus ?? "",
+
+      EstimatedDays:
+        prediction.estimatedDays ?? "",
     };
+  });
 
-    setFruits([...fruits, fruit]);
 
-    setNewFruit({
-      name: "",
-      status: "Fresh",
-      spoilage: "",
-      temp: "",
-      humidity: "",
-      gas: "",
-      image: "",
-    });
+  const headers = Object.keys(rows[0]);
 
-    setShowModal(false);
-  };
 
-  return (
-   <div className="min-h-screen bg-gradient-to-br from-black via-blue-950 to-black text-white p-4 sm:p-6">
-      <div className="max-w-7xl mx-auto">
+  // -------------------------------------------------------
+  // CREATE CSV
+  // -------------------------------------------------------
 
-        {/* HEADER */}
-        <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-10">
+  const csv = [
+    headers.join(","),
 
-          <div>
-            <h1 className="text-3xl sm:text-5xl font-bold">
-              Smart Fruit Spoilage Monitor
-            </h1>
+    ...rows.map((row) =>
+      headers
+        .map((header) => {
+          const value = row[header];
 
-            <p className="text-gray-400 mt-3">
-              Real-time IoT based spoilage detection
-            </p>
-          </div>
+          return `"${String(value).replace(/"/g, '""')}"`;
+        })
+        .join(",")
+    ),
+  ].join("\n");
 
-          <div className="flex gap-4 items-center flex-wrap">
 
-            <div className="bg-green-700 px-4 py-2 rounded-2xl shadow-lg">
-              Live Connected
-            </div>
+  // -------------------------------------------------------
+  // DOWNLOAD
+  // -------------------------------------------------------
 
-            <div className="bg-red-600 px-4 py-2 rounded-2xl shadow-lg animate-pulse">
-              🔔 3 Alerts
-            </div>
+  const blob = new Blob([csv], {
+    type: "text/csv;charset=utf-8;",
+  });
 
-            <button
-              onClick={() => setShowModal(true)}
-              className="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-2xl shadow-lg font-semibold transition-all duration-300"
-            >
-              + Add Fruit
-            </button>
 
-          </div>
+  const url = URL.createObjectURL(blob);
 
-        </div>
+  const link = document.createElement("a");
 
-        {/* STATS CARDS */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6 mb-10">
+  link.href = url;
 
-          <div className="bg-gray-900 rounded-3xl p-6 border border-gray-700">
-            <h2 className="text-gray-400 text-sm">Total Fruits</h2>
+  link.download = `fruit-monitoring-data-${new Date()
+    .toISOString()
+    .slice(0, 10)}.csv`;
 
-            <p className="text-5xl font-bold mt-3">
-              {fruits.length}
-            </p>
-          </div>
 
-          <div className="bg-gray-900 rounded-3xl p-6 border border-green-500">
-            <h2 className="text-gray-400 text-sm">Fresh</h2>
+  document.body.appendChild(link);
 
-            <p className="text-5xl font-bold text-green-400 mt-3">
-              {
-                fruits.filter(
-                  (fruit) => fruit.status === "Fresh"
-                ).length
-              }
-            </p>
-          </div>
+  link.click();
 
-          <div className="bg-gray-900 rounded-3xl p-6 border border-yellow-500">
-            <h2 className="text-gray-400 text-sm">Spoiling</h2>
+  document.body.removeChild(link);
 
-            <p className="text-5xl font-bold text-yellow-400 mt-3">
-              {
-                fruits.filter(
-                  (fruit) => fruit.status === "Spoiling"
-                ).length
-              }
-            </p>
-          </div>
+  URL.revokeObjectURL(url);
+};
 
-          <div className="bg-gray-900 rounded-3xl p-6 border border-red-500">
-            <h2 className="text-gray-400 text-sm">Spoiled</h2>
 
-            <p className="text-5xl font-bold text-red-400 mt-3">
-              {
-                fruits.filter(
-                  (fruit) => fruit.status === "Spoiled"
-                ).length
-              }
-            </p>
-          </div>
+// =========================================================
+// DASHBOARD
+// =========================================================
 
-        </div>
+export default function Dashboard({
+  user,
+  onLogout,
+}) {
+  // =======================================================
+  // STATE
+  // =======================================================
 
-        {/* FRUIT GRID */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
+  const [fruits, setFruits] = useState([]);
 
-          {fruits.map((fruit) => (
+  const [alerts, setAlerts] = useState([]);
 
-            <div
-              key={fruit.id}
-             className={`bg-gray-900 rounded-3xl p-5 border-2 ${getBorder(
-  fruit.status
-)} shadow-2xl hover:scale-105 transition-all duration-300`}
-            >
+  const [loading, setLoading] = useState(true);
 
-            <div className="flex justify-between items-start mb-5">
+  const [error, setError] = useState("");
 
-  <div>
-    <h2 className="text-2xl font-bold">
-      {fruit.name}
-    </h2>
-  </div>
 
-  <div className="flex items-center gap-2">
+  // =======================================================
+  // PUSH NOTIFICATION STATE
+  // =======================================================
 
-    <div
-      className={`px-3 py-1 rounded-full text-sm font-semibold ${getBadge(
-        fruit.status
-      )}`}
-    >
-      {fruit.status}
-    </div>
+  const [pushStatus, setPushStatus] = useState(() => {
+    if (typeof Notification === "undefined") {
+      return "Push notifications not enabled";
+    }
 
-    {/* DELETE BUTTON WITH CONFIRMATION */}
-<button
-  onClick={() => {
-    const confirmDelete = window.confirm(
-      `Are you sure you want to delete ${fruit.name}?`
+    if (Notification.permission === "granted") {
+      return "Push notifications enabled";
+    }
+
+    if (Notification.permission === "denied") {
+      return "Push notifications blocked";
+    }
+
+    return "Push notifications not enabled";
+  });
+
+
+  const [isEnablingPush, setIsEnablingPush] =
+    useState(false);
+
+
+  // =======================================================
+  // NAVIGATION STATE
+  // =======================================================
+
+  const [activeSection, setActiveSection] =
+    useState("overview");
+
+
+  // =======================================================
+  // THEME STATE
+  // =======================================================
+
+  const [theme, setTheme] = useState(() => {
+    if (typeof window === "undefined") {
+      return "dark";
+    }
+
+    return (
+      localStorage.getItem("fruit-theme") ||
+      "dark"
+    );
+  });
+
+
+  // =======================================================
+  // SELECTED FRUIT
+  // =======================================================
+
+  const [selectedFruitId, setSelectedFruitId] =
+    useState(null);
+
+
+  // =======================================================
+  // APPLY THEME
+  // =======================================================
+
+  useEffect(() => {
+    if (typeof document === "undefined") {
+      return;
+    }
+
+    document.documentElement.classList.toggle(
+      "dark",
+      theme === "dark"
     );
 
-    if (confirmDelete) {
-      setFruits(
-        fruits.filter((item) => item.id !== fruit.id)
+    document.documentElement.classList.toggle(
+      "light",
+      theme === "light"
+    );
+
+    localStorage.setItem(
+      "fruit-theme",
+      theme
+    );
+  }, [theme]);
+
+
+  // =======================================================
+  // LIVE FIREBASE DATA
+  // =======================================================
+
+  useEffect(() => {
+    const unsubscribe = subscribeToFruitData(
+      (data) => {
+        if (
+          Array.isArray(data) &&
+          data.length > 0
+        ) {
+          setFruits(data);
+
+          setAlerts(buildAlerts(data));
+
+
+          // -------------------------------------------------
+          // KEEP CURRENT FRUIT SELECTED
+          // -------------------------------------------------
+
+          setSelectedFruitId((prevId) =>
+            data.some(
+              (fruit) => fruit.id === prevId
+            )
+              ? prevId
+              : data[0]?.id ?? null
+          );
+
+
+          setError("");
+        } else {
+          setFruits([]);
+
+          setAlerts([]);
+
+          setSelectedFruitId(null);
+
+          setError(
+            "No live data available."
+          );
+        }
+
+        setLoading(false);
+      },
+
+      (err) => {
+        console.error(
+          "Live data subscription failed:",
+          err
+        );
+
+        setFruits([]);
+
+        setAlerts([]);
+
+        setSelectedFruitId(null);
+
+        setError(
+          "Unable to load live data. Please check the backend or Firebase configuration."
+        );
+
+        setLoading(false);
+      }
+    );
+
+
+    return () => {
+      if (
+        typeof unsubscribe === "function"
+      ) {
+        unsubscribe();
+      }
+    };
+  }, []);
+
+
+  // =======================================================
+  // CHECK PUSH NOTIFICATION PERMISSION
+  // =======================================================
+
+  useEffect(() => {
+    if (typeof Notification !== "undefined") {
+      if (
+        Notification.permission === "granted"
+      ) {
+        setPushStatus(
+          "Push notifications enabled"
+        );
+      } else if (
+        Notification.permission === "denied"
+      ) {
+        setPushStatus(
+          "Push notifications blocked"
+        );
+      }
+    }
+  }, []);
+
+
+  // =======================================================
+  // ENABLE PUSH NOTIFICATIONS
+  // =======================================================
+
+  const handleEnablePushNotifications =
+    async () => {
+      setIsEnablingPush(true);
+
+      setPushStatus(
+        "Enabling push notifications..."
+      );
+
+
+      try {
+        const token =
+          await requestFirebaseNotificationPermission();
+
+        await registerNotificationToken(token);
+
+        setPushStatus(
+          "Push notifications enabled"
+        );
+      } catch (err) {
+        console.warn(
+          "FCM setup failed:",
+          err
+        );
+
+        setPushStatus(
+          err?.message ||
+            "Notification permission was not granted. Please allow notifications in your browser and try again."
+        );
+      } finally {
+        setIsEnablingPush(false);
+      }
+    };
+
+
+  // =======================================================
+  // FOREGROUND FCM MESSAGES
+  // =======================================================
+
+  useEffect(() => {
+    let unsubscribe;
+
+    try {
+      unsubscribe = onForegroundMessage(
+        (payload) => {
+          const title =
+            payload?.notification?.title ||
+            payload?.data?.title ||
+            "Notification";
+
+          const body =
+            payload?.notification?.body ||
+            payload?.data?.body ||
+            payload?.data?.message ||
+            "";
+
+
+          setAlerts((currentAlerts) =>
+            [
+              {
+                kind: "push",
+
+                message: `📩 ${title}: ${body}`,
+              },
+
+              ...currentAlerts,
+            ].slice(0, 8)
+          );
+        }
+      );
+    } catch (err) {
+      console.warn(
+        "FCM foreground listener unavailable:",
+        err
       );
     }
-  }}
-  className="bg-red-600 hover:bg-red-700 px-3 py-1 rounded-full text-sm font-bold"
->
-  ✕
-</button>
-  </div>
 
-</div>
 
-              {/* SPOILAGE */}
-              <div className="mb-5">
+    return () => {
+      if (
+        typeof unsubscribe === "function"
+      ) {
+        unsubscribe();
+      }
+    };
+  }, []);
 
-                <div className="flex justify-between mb-2 text-sm">
-                  <span>Spoilage</span>
-                  <span>{fruit.spoilage}%</span>
+
+  // =======================================================
+  // STATISTICS
+  // =======================================================
+
+  const stats = useMemo(() => {
+    const fresh = fruits.filter(
+      (fruit) =>
+        getFruitStatus(fruit) === "Fresh"
+    ).length;
+
+
+    const warning = fruits.filter(
+      (fruit) =>
+        getFruitStatus(fruit) === "Warning"
+    ).length;
+
+
+    const spoiling = fruits.filter(
+      (fruit) =>
+        getFruitStatus(fruit) === "Spoiling"
+    ).length;
+
+
+    const spoiled = fruits.filter(
+      (fruit) =>
+        getFruitStatus(fruit) === "Spoiled"
+    ).length;
+
+
+    // -----------------------------------------------------
+    // AVERAGE HELPER
+    // -----------------------------------------------------
+
+    const average = (getField) => {
+      const values = fruits
+        .map((fruit) =>
+          Number(
+            getField(fruit) ?? NaN
+          )
+        )
+        .filter(
+          (value) =>
+            !Number.isNaN(value)
+        );
+
+
+      if (!values.length) {
+        return 0;
+      }
+
+
+      return Math.round(
+        values.reduce(
+          (sum, value) =>
+            sum + value,
+          0
+        ) / values.length
+      );
+    };
+
+
+    return {
+      fresh,
+
+      warning,
+
+      spoiling,
+
+      spoiled,
+
+
+      avgHumidity: average(
+        (fruit) =>
+          getSensorReadings(fruit)
+            .humidity
+      ),
+
+
+      avgTemperature: average(
+        (fruit) =>
+          getSensorReadings(fruit)
+            .temperature
+      ),
+
+
+      avgCo2: average(
+        (fruit) =>
+          getSensorReadings(fruit)
+            .co2
+      ),
+
+
+      avgTvoc: average(
+        (fruit) =>
+          getSensorReadings(fruit)
+            .tvoc
+      ),
+
+
+      selectedFruit:
+        fruits.find(
+          (fruit) =>
+            fruit.id ===
+            selectedFruitId
+        ) ||
+        fruits[0] ||
+        null,
+    };
+  }, [fruits, selectedFruitId]);
+
+
+  // =======================================================
+  // STATUS DISTRIBUTION
+  // =======================================================
+
+  const statusDistribution = useMemo(() => {
+    const counts = {
+      Fresh: 0,
+      Warning: 0,
+      Spoiling: 0,
+      Spoiled: 0,
+    };
+
+
+    fruits.forEach((fruit) => {
+      const status =
+        getFruitStatus(fruit) ||
+        "Fresh";
+
+
+      counts[status] =
+        (counts[status] || 0) + 1;
+    });
+
+
+    return counts;
+  }, [fruits]);
+
+
+  // =======================================================
+  // LIVE STATUS
+  // =======================================================
+
+  const liveStatus = loading
+    ? "Connecting to live telemetry..."
+    : error
+    ? "Not receiving live data"
+    : "Live telemetry connected";
+
+
+  // =======================================================
+  // SELECTED FRUIT DATA
+  // =======================================================
+
+  const selectedStatus =
+    stats.selectedFruit
+      ? getFruitStatus(
+          stats.selectedFruit
+        )
+      : "Fresh";
+
+
+  const selectedReadings =
+    stats.selectedFruit
+      ? getSensorReadings(
+          stats.selectedFruit
+        )
+      : {};
+
+
+  const selectedPrediction =
+    stats.selectedFruit
+      ? getPrediction(
+          stats.selectedFruit
+        )
+      : {};
+
+
+  const selectedTokens =
+    getStatusTokens(
+      selectedStatus
+    );
+
+
+  const copy =
+    sectionCopy[activeSection];
+
+
+  // =======================================================
+  // UI
+  // =======================================================
+
+  return (
+    <div className="min-h-screen text-primary transition-colors duration-500">
+      <div className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6">
+        <div className="grid gap-6 xl:grid-cols-[280px_1fr]">
+
+
+          {/* =================================================
+              SIDEBAR
+          ================================================= */}
+
+          <aside className="glass-panel-strong sticky top-6 z-10 rounded-[28px] p-5 shadow-glass">
+
+            {/* BRAND */}
+
+            <div className="mb-6">
+              <div className="inline-flex items-center gap-2 rounded-full bg-white/5 px-3 py-1 text-xs font-semibold uppercase tracking-[0.2em] text-brand-teal ring-1 ring-white/10">
+                IoT Dashboard
+              </div>
+
+
+              <h1 className="font-display mt-6 text-3xl font-semibold">
+                Fruit
+                <span className="brand-gradient-text">
+                  Hub
+                </span>
+              </h1>
+
+
+              <p className="mt-2 text-sm leading-6 text-muted">
+                Deep analytics, device status,
+                and fruit condition insights
+                in one place.
+              </p>
+            </div>
+
+
+            {/* CONNECTED USER */}
+
+            <div className="glass-panel space-y-2 rounded-3xl p-4">
+              <div className="font-semibold text-primary">
+                Connected User
+              </div>
+
+
+              <div className="glass-panel-strong mt-3 rounded-2xl p-4">
+                <div className="text-xs text-faint">
+                  Email
                 </div>
 
-                <div className="bg-gray-700 h-4 rounded-full overflow-hidden">
 
-                  <div
-                    className={`${getBadge(
-                      fruit.status
-                    )} h-4 rounded-full`}
-                    style={{
-                      width: `${fruit.spoilage}%`,
-                    }}
+                <div className="mt-1 truncate font-medium text-primary">
+                  {user?.email ||
+                    "Unknown user"}
+                </div>
+              </div>
+            </div>
+
+
+            {/* NAVIGATION */}
+
+            <nav className="mt-8 space-y-2">
+              {navItems.map((item) => (
+                <button
+                  key={item.key}
+                  onClick={() =>
+                    setActiveSection(
+                      item.key
+                    )
+                  }
+                  className={`w-full rounded-2xl px-4 py-3 text-left text-sm font-medium transition ${
+                    activeSection ===
+                    item.key
+                      ? "glass-panel-strong text-primary ring-1 ring-brand-violet/40"
+                      : "text-muted hover:bg-white/5 hover:text-primary"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </nav>
+
+
+            {/* THEME */}
+
+            <div className="glass-panel mt-8 rounded-3xl p-4">
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-muted">
+                  Theme
+                </span>
+
+
+                <button
+                  onClick={() =>
+                    setTheme(
+                      theme === "dark"
+                        ? "light"
+                        : "dark"
+                    )
+                  }
+                  className="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-primary transition hover:bg-white/10"
+                >
+                  {theme === "dark"
+                    ? "Light"
+                    : "Dark"}
+                </button>
+              </div>
+
+
+              <p className="mt-3 text-xs text-faint">
+                Your preferred theme is saved
+                for future visits.
+              </p>
+            </div>
+          </aside>
+
+
+          {/* =================================================
+              MAIN CONTENT
+          ================================================= */}
+
+          <main className="space-y-6">
+
+            {/* =================================================
+                HEADER
+            ================================================= */}
+
+            <section className="glass-panel-strong rounded-[28px] p-6 shadow-glass transition-colors duration-500">
+
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+
+                <div>
+                  <p className="text-xs uppercase tracking-[0.3em] text-brand-teal">
+                    Dashboard
+                  </p>
+
+
+                  <h2 className="font-display mt-3 text-3xl font-semibold">
+                    {copy.title}
+                  </h2>
+
+
+                  <p className="mt-2 max-w-2xl text-sm text-muted">
+                    {copy.body}
+                  </p>
+                </div>
+
+
+                <div className="grid gap-3 sm:grid-cols-2">
+
+                  {/* LIVE STATUS */}
+
+                  <div className="glass-panel rounded-2xl px-4 py-3 text-sm">
+                    <div className="text-xs uppercase tracking-[0.2em] text-faint">
+                      Status
+                    </div>
+
+
+                    <div className="mt-2 font-semibold text-primary">
+                      {liveStatus}
+                    </div>
+                  </div>
+
+
+                  {/* PUSH STATUS */}
+
+                  <div className="glass-panel rounded-2xl px-4 py-3 text-sm">
+                    <div className="text-xs uppercase tracking-[0.2em] text-faint">
+                      Push
+                    </div>
+
+
+                    <div className="mt-2 font-semibold text-primary">
+                      {pushStatus}
+                    </div>
+                  </div>
+
+                </div>
+              </div>
+            </section>
+
+
+            {/* =================================================
+                OVERVIEW / HOME
+            ================================================= */}
+
+            {activeSection === "overview" && (
+              <div className="space-y-6">
+
+                {/* STATUS CARDS */}
+
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+
+                  <StatCard
+                    title="Fresh"
+                    value={stats.fresh}
+                    accent="fresh"
+                  />
+
+
+                  <StatCard
+                    title="Spoiling"
+                    value={stats.spoiling}
+                    accent="spoiling"
+                  />
+
+
+                  <StatCard
+                    title="Spoiled"
+                    value={stats.spoiled}
+                    accent="spoiled"
+                  />
+
+
+                  <StatCard
+                    title="Warning"
+                    value={stats.warning}
+                    accent="warning"
                   />
 
                 </div>
 
-              </div>
 
-              {/* SENSOR DETAILS */}
-              <div className="space-y-3 text-gray-300">
+                {/* DOWNLOAD DATA */}
 
-                <div className="flex justify-between">
-                  <span>🌡 Temperature</span>
-                  <span>{fruit.temp}°C</span>
+                <div className="glass-panel-strong rounded-3xl p-5 shadow-glass">
+
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+
+                    <div>
+                      <h3 className="text-lg font-semibold text-primary">
+                        Fruit Monitoring Data
+                      </h3>
+
+
+                      <p className="mt-1 text-sm text-muted">
+                        Download the latest live
+                        sensor and prediction data
+                        from your monitored fruits.
+                      </p>
+                    </div>
+
+
+                    <button
+                      onClick={() =>
+                        downloadFruitData(
+                          fruits
+                        )
+                      }
+                      disabled={
+                        fruits.length === 0
+                      }
+                      className="rounded-2xl px-5 py-3 text-sm font-semibold text-slate-950 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                      style={{
+                        background:
+                          "linear-gradient(120deg, #a892ff, #2dd4bf)",
+                      }}
+                    >
+                      ↓ Download Data
+                    </button>
+
+                  </div>
                 </div>
 
-                <div className="flex justify-between">
-                  <span>💧 Humidity</span>
-                  <span>{fruit.humidity}%</span>
+
+                {/* RECENT ALERTS */}
+
+                <div className="glass-panel rounded-3xl p-5 shadow-glass">
+
+                  <div className="flex items-center justify-between">
+
+                    <h3 className="text-lg font-semibold">
+                      Recent Alerts
+                    </h3>
+
+
+                    <span className="text-xs uppercase tracking-[0.2em] text-faint">
+                      Live
+                    </span>
+
+                  </div>
+
+
+                  <div className="mt-4 space-y-3">
+
+                    {loading ? (
+                      <p className="text-muted">
+                        Waiting for live signals...
+                      </p>
+                    ) : alerts.length > 0 ? (
+                      alerts.map(
+                        (
+                          alert,
+                          index
+                        ) => (
+                          <AlertBox
+                            key={`${alert.message}-${index}`}
+                            alert={
+                              alert.message
+                            }
+                            kind={
+                              alert.kind
+                            }
+                          />
+                        )
+                      )
+                    ) : (
+                      <p className="text-muted">
+                        No alerts detected.
+                      </p>
+                    )}
+
+                  </div>
                 </div>
 
-                <div className="flex justify-between">
-                  <span>🧪 TVOC Gas</span>
-                  <span>{fruit.gas} ppm</span>
+              </div>
+            )}
+
+
+            {/* =================================================
+                FRUIT DETAILS
+            ================================================= */}
+
+            {activeSection === "details" && (
+              <div className="grid gap-6 xl:grid-cols-[0.95fr_0.9fr]">
+
+                {/* FRUIT CARDS */}
+
+                <div className="space-y-4 sm:grid sm:grid-cols-2 sm:gap-4 sm:space-y-0 xl:grid-cols-2">
+
+                  {fruits.length === 0 ? (
+                    <p className="text-muted">
+                      No fruit data available yet.
+                    </p>
+                  ) : (
+                    fruits.map((fruit) => (
+                      <FruitCard
+                        key={fruit.id}
+                        fruit={fruit}
+                        fruitImages={
+                          fruitImages
+                        }
+                        selected={
+                          selectedFruitId ===
+                          fruit.id
+                        }
+                        onSelect={() =>
+                          setSelectedFruitId(
+                            fruit.id
+                          )
+                        }
+                      />
+                    ))
+                  )}
+
+                </div>
+
+
+                {/* SELECTED FRUIT DETAILS */}
+
+                <div className="glass-panel-strong rounded-[28px] p-6 shadow-glass">
+
+                  <div className="flex items-center gap-4">
+
+                    <h3 className="font-display text-xl font-semibold">
+                      Details for{" "}
+                      {stats.selectedFruit
+                        ?.fruit_type ||
+                        stats.selectedFruit
+                          ?.name ||
+                        "Selected fruit"}
+                    </h3>
+
+                  </div>
+
+
+                  {stats.selectedFruit ? (
+                    <>
+                      {/* FRESHNESS */}
+
+                      <div className="mt-5 flex items-center gap-5">
+
+                        <FreshnessRing
+                          status={
+                            selectedStatus
+                          }
+                          confidence={
+                            selectedPrediction.confidence
+                          }
+                          estimatedDays={
+                            selectedPrediction.estimatedDays
+                          }
+                          size={96}
+                        />
+
+
+                        <div>
+
+                          <span
+                            className={`rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-wide ${selectedTokens.soft} ${selectedTokens.text}`}
+                          >
+                            {selectedStatus}
+                          </span>
+
+
+                          <p className="mt-2 text-sm text-muted">
+                            Predicted status:{" "}
+                            <span className="font-medium capitalize text-primary">
+                              {selectedPrediction.predictedStatus ||
+                                "--"}
+                            </span>
+                          </p>
+
+
+                          <p className="text-sm text-muted">
+                            Confidence:{" "}
+                            <span className="font-medium text-primary">
+                              {selectedPrediction.confidence ??
+                                "--"}
+                              %
+                            </span>
+                          </p>
+
+                        </div>
+                      </div>
+
+
+                      {/* SENSOR READINGS */}
+
+                      <div className="mt-6 grid grid-cols-2 gap-3 text-sm">
+
+                        <div className="glass-panel rounded-2xl p-4">
+                          <div className="text-xs text-faint">
+                            Temperature
+                          </div>
+
+                          <div className="mt-1 font-mono text-lg text-primary">
+                            {selectedReadings.temperature ??
+                              "--"}
+                            °C
+                          </div>
+                        </div>
+
+
+                        <div className="glass-panel rounded-2xl p-4">
+                          <div className="text-xs text-faint">
+                            Humidity
+                          </div>
+
+                          <div className="mt-1 font-mono text-lg text-primary">
+                            {selectedReadings.humidity ??
+                              "--"}
+                            %
+                          </div>
+                        </div>
+
+
+                        <div className="glass-panel rounded-2xl p-4">
+                          <div className="text-xs text-faint">
+                            CO2
+                          </div>
+
+                          <div className="mt-1 font-mono text-lg text-primary">
+                            {selectedReadings.co2 ??
+                              "--"}{" "}
+                            ppm
+                          </div>
+                        </div>
+
+
+                        <div className="glass-panel rounded-2xl p-4">
+                          <div className="text-xs text-faint">
+                            TVOC
+                          </div>
+
+                          <div className="mt-1 font-mono text-lg text-primary">
+                            {selectedReadings.tvoc ??
+                              "--"}{" "}
+                            ppb
+                          </div>
+                        </div>
+
+                      </div>
+
+
+                      {/* ACTION */}
+
+                      <div className="glass-panel mt-4 rounded-3xl p-4 text-sm">
+
+                        <p className="font-semibold text-primary">
+                          Action
+                        </p>
+
+
+                        <p className="mt-2 text-muted">
+                          Monitor this fruit closely
+                          and consider moving items
+                          that repeatedly trigger high
+                          humidity or gas events.
+                        </p>
+
+                      </div>
+                    </>
+                  ) : (
+                    <p className="mt-4 text-muted">
+                      Select a fruit to see its
+                      sensor snapshot.
+                    </p>
+                  )}
+
+                </div>
+              </div>
+            )}
+
+
+            {/* =================================================
+                ANALYTICS
+            ================================================= */}
+
+            {activeSection === "analytics" && (
+              <div className="space-y-6">
+
+                {/* STATUS CARDS */}
+
+                <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+
+                  <StatCard
+                    title="Fresh"
+                    value={stats.fresh}
+                    accent="fresh"
+                  />
+
+
+                  <StatCard
+                    title="Warning"
+                    value={stats.warning}
+                    accent="warning"
+                  />
+
+
+                  <StatCard
+                    title="Spoiling"
+                    value={stats.spoiling}
+                    accent="spoiling"
+                  />
+
+
+                  <StatCard
+                    title="Spoiled"
+                    value={stats.spoiled}
+                    accent="spoiled"
+                  />
+
+                </div>
+
+
+                {/* STATUS DISTRIBUTION */}
+
+                <div className="glass-panel-strong rounded-[28px] p-6 shadow-glass">
+
+                  <h3 className="font-display text-xl font-semibold">
+                    Fruit Status Distribution
+                  </h3>
+
+
+                  <p className="mt-2 text-sm text-muted">
+                    Current distribution of monitored
+                    fruits by health status.
+                  </p>
+
+
+                  <div className="mt-6 space-y-5">
+
+                    {/* FRESH */}
+
+                    <div>
+                      <div className="mb-2 flex justify-between text-sm">
+
+                        <span className="text-primary">
+                          Fresh
+                        </span>
+
+                        <span className="text-muted">
+                          {
+                            statusDistribution.Fresh
+                          }
+                        </span>
+
+                      </div>
+
+
+                      <div className="h-3 overflow-hidden rounded-full bg-white/10">
+
+                        <div
+                          className="h-full rounded-full bg-state-fresh"
+                          style={{
+                            width: `${
+                              fruits.length
+                                ? (statusDistribution.Fresh /
+                                    fruits.length) *
+                                  100
+                                : 0
+                            }%`,
+                          }}
+                        />
+
+                      </div>
+                    </div>
+
+
+                    {/* WARNING */}
+
+                    <div>
+                      <div className="mb-2 flex justify-between text-sm">
+
+                        <span className="text-primary">
+                          Warning
+                        </span>
+
+                        <span className="text-muted">
+                          {
+                            statusDistribution.Warning
+                          }
+                        </span>
+
+                      </div>
+
+
+                      <div className="h-3 overflow-hidden rounded-full bg-white/10">
+
+                        <div
+                          className="h-full rounded-full bg-state-warning"
+                          style={{
+                            width: `${
+                              fruits.length
+                                ? (statusDistribution.Warning /
+                                    fruits.length) *
+                                  100
+                                : 0
+                            }%`,
+                          }}
+                        />
+
+                      </div>
+                    </div>
+
+
+                    {/* SPOILING */}
+
+                    <div>
+                      <div className="mb-2 flex justify-between text-sm">
+
+                        <span className="text-primary">
+                          Spoiling
+                        </span>
+
+                        <span className="text-muted">
+                          {
+                            statusDistribution.Spoiling
+                          }
+                        </span>
+
+                      </div>
+
+
+                      <div className="h-3 overflow-hidden rounded-full bg-white/10">
+
+                        <div
+                          className="h-full rounded-full bg-state-spoiling"
+                          style={{
+                            width: `${
+                              fruits.length
+                                ? (statusDistribution.Spoiling /
+                                    fruits.length) *
+                                  100
+                                : 0
+                            }%`,
+                          }}
+                        />
+
+                      </div>
+                    </div>
+
+
+                    {/* SPOILED */}
+
+                    <div>
+                      <div className="mb-2 flex justify-between text-sm">
+
+                        <span className="text-primary">
+                          Spoiled
+                        </span>
+
+                        <span className="text-muted">
+                          {
+                            statusDistribution.Spoiled
+                          }
+                        </span>
+
+                      </div>
+
+
+                      <div className="h-3 overflow-hidden rounded-full bg-white/10">
+
+                        <div
+                          className="h-full rounded-full bg-state-spoiled"
+                          style={{
+                            width: `${
+                              fruits.length
+                                ? (statusDistribution.Spoiled /
+                                    fruits.length) *
+                                  100
+                                : 0
+                            }%`,
+                          }}
+                        />
+
+                      </div>
+                    </div>
+
+                  </div>
+                </div>
+
+
+                {/* SENSOR SUMMARY */}
+
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+
+                  <div className="glass-panel rounded-3xl p-5">
+
+                    <div className="text-xs uppercase tracking-[0.2em] text-faint">
+                      Avg Temperature
+                    </div>
+
+                    <div className="mt-3 text-3xl font-semibold text-primary">
+                      {stats.avgTemperature}°C
+                    </div>
+
+                  </div>
+
+
+                  <div className="glass-panel rounded-3xl p-5">
+
+                    <div className="text-xs uppercase tracking-[0.2em] text-faint">
+                      Avg Humidity
+                    </div>
+
+                    <div className="mt-3 text-3xl font-semibold text-primary">
+                      {stats.avgHumidity}%
+                    </div>
+
+                  </div>
+
+
+                  <div className="glass-panel rounded-3xl p-5">
+
+                    <div className="text-xs uppercase tracking-[0.2em] text-faint">
+                      Avg CO2
+                    </div>
+
+                    <div className="mt-3 text-3xl font-semibold text-primary">
+                      {stats.avgCo2}
+                    </div>
+
+                    <div className="mt-1 text-xs text-muted">
+                      ppm
+                    </div>
+
+                  </div>
+
+
+                  <div className="glass-panel rounded-3xl p-5">
+
+                    <div className="text-xs uppercase tracking-[0.2em] text-faint">
+                      Avg TVOC
+                    </div>
+
+                    <div className="mt-3 text-3xl font-semibold text-primary">
+                      {stats.avgTvoc}
+                    </div>
+
+                    <div className="mt-1 text-xs text-muted">
+                      ppb
+                    </div>
+
+                  </div>
+
+                </div>
+              </div>
+            )}
+
+
+            {/* =================================================
+                PROFILE
+            ================================================= */}
+
+            {activeSection === "profile" && (
+              <div className="grid gap-6 lg:grid-cols-[0.9fr_0.9fr]">
+
+                {/* PROFILE */}
+
+                <div className="glass-panel-strong rounded-[28px] p-6 shadow-glass">
+
+                  <h3 className="font-display text-xl font-semibold">
+                    Profile
+                  </h3>
+
+
+                  <p className="mt-3 text-muted">
+                    This is the signed-in account for
+                    secure fruit monitoring.
+                  </p>
+
+
+                  <div className="mt-6 space-y-4 text-sm">
+
+                    <div className="glass-panel rounded-2xl p-4">
+
+                      <div className="text-faint">
+                        Email
+                      </div>
+
+                      <div className="mt-1 font-medium text-primary">
+                        {user?.email ||
+                          "Unknown user"}
+                      </div>
+
+                    </div>
+
+
+                    <div className="glass-panel rounded-2xl p-4">
+
+                      <div className="text-faint">
+                        Saved preferences
+                      </div>
+
+                      <div className="mt-1 font-medium capitalize text-primary">
+                        {theme} mode
+                      </div>
+
+                    </div>
+
+
+                    <div className="glass-panel rounded-2xl p-4">
+
+                      <div className="text-faint">
+                        Last connected
+                      </div>
+
+                      <div className="mt-1 font-medium text-primary">
+                        {loading
+                          ? "Syncing..."
+                          : "Live"}
+                      </div>
+
+                    </div>
+
+                  </div>
+                </div>
+
+
+                {/* ACCOUNT ACTIONS */}
+
+                <div className="glass-panel-strong rounded-[28px] p-6 shadow-glass">
+
+                  <h3 className="font-display text-xl font-semibold">
+                    Account Actions
+                  </h3>
+
+
+                  <div className="mt-5 space-y-4">
+
+                    <button
+                      onClick={onLogout}
+                      className="w-full rounded-2xl bg-state-spoiled px-5 py-3 text-sm font-semibold text-slate-950 transition hover:brightness-95"
+                    >
+                      Sign out of dashboard
+                    </button>
+
+
+                    <button
+                      onClick={() =>
+                        setActiveSection(
+                          "settings"
+                        )
+                      }
+                      className="w-full rounded-2xl border border-white/10 bg-white/5 px-5 py-3 text-sm font-semibold text-primary transition hover:bg-white/10"
+                    >
+                      Open settings
+                    </button>
+
+                  </div>
                 </div>
 
               </div>
+            )}
 
-            </div>
 
-          ))}
+            {/* =================================================
+                SETTINGS
+            ================================================= */}
 
-        </div>
+            {activeSection === "settings" && (
+              <div className="grid gap-6 lg:grid-cols-2">
 
-        {/* ALERT SECTION */}
-        <div className="mt-14">
+                {/* INTERFACE SETTINGS */}
 
-          <h2 className="text-4xl font-bold text-red-400 mb-8">
-            Real-Time Alerts
-          </h2>
+                <div className="glass-panel-strong rounded-[28px] p-6 shadow-glass">
 
-          <div className="space-y-5">
+                  <h3 className="font-display text-xl font-semibold">
+                    Interface Settings
+                  </h3>
 
-            <div className="bg-red-950 border border-red-600 rounded-3xl p-6 text-xl">
-              ⚠ Banana humidity increasing
-            </div>
 
-            <div className="bg-red-950 border border-red-600 rounded-3xl p-6 text-xl">
-              ⚠ Mango already spoiled
-            </div>
+                  <div className="mt-6 space-y-4 text-sm">
 
-            <div className="bg-red-950 border border-red-600 rounded-3xl p-6 text-xl">
-              ⚠ Apple may spoil in 12 hours
-            </div>
+                    {/* THEME */}
 
-          </div>
+                    <div className="glass-panel flex items-center justify-between rounded-2xl p-4">
 
-        </div>
+                      <div>
 
-        {/* MODAL */}
-        {showModal && (
+                        <div className="font-semibold text-primary">
+                          Theme mode
+                        </div>
 
-          <div className="fixed inset-0 bg-black/70 flex justify-center items-center z-50 p-4">
+                        <div className="text-faint">
+                          Switch between light and dark.
+                        </div>
 
-            <div className="bg-gray-900 rounded-3xl p-6 w-full max-w-md border border-cyan-500">
+                      </div>
 
-              <h2 className="text-3xl font-bold mb-6">
-                Add New Fruit
-              </h2>
 
-              <div className="space-y-4">
+                      <button
+                        onClick={() =>
+                          setTheme(
+                            theme ===
+                              "dark"
+                              ? "light"
+                              : "dark"
+                          )
+                        }
+                        className="rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm text-primary transition hover:bg-white/10"
+                      >
+                        {theme === "dark"
+                          ? "Light"
+                          : "Dark"}
+                      </button>
 
-                <input
-                  type="text"
-                  placeholder="Fruit Name"
-                  value={newFruit.name}
-                  onChange={(e) =>
-                    setNewFruit({
-                      ...newFruit,
-                      name: e.target.value,
-                    })
-                  }
-                  className="w-full p-3 rounded-xl bg-gray-800 border border-gray-700"
-                />
+                    </div>
 
-                <select
-                  value={newFruit.status}
-                  onChange={(e) =>
-                    setNewFruit({
-                      ...newFruit,
-                      status: e.target.value,
-                    })
-                  }
-                  className="w-full p-3 rounded-xl bg-gray-800 border border-gray-700"
-                >
-                  <option>Fresh</option>
-                  <option>Spoiling</option>
-                  <option>Spoiled</option>
-                </select>
 
-                <input
-                  type="number"
-                  placeholder="Spoilage %"
-                  value={newFruit.spoilage}
-                  onChange={(e) =>
-                    setNewFruit({
-                      ...newFruit,
-                      spoilage: e.target.value,
-                    })
-                  }
-                  className="w-full p-3 rounded-xl bg-gray-800 border border-gray-700"
-                />
+                    {/* DATA REFRESH */}
 
-                <input
-                  type="number"
-                  placeholder="Temperature"
-                  value={newFruit.temp}
-                  onChange={(e) =>
-                    setNewFruit({
-                      ...newFruit,
-                      temp: e.target.value,
-                    })
-                  }
-                  className="w-full p-3 rounded-xl bg-gray-800 border border-gray-700"
-                />
+                    <div className="glass-panel rounded-2xl p-4">
 
-                <input
-                  type="number"
-                  placeholder="Humidity"
-                  value={newFruit.humidity}
-                  onChange={(e) =>
-                    setNewFruit({
-                      ...newFruit,
-                      humidity: e.target.value,
-                    })
-                  }
-                  className="w-full p-3 rounded-xl bg-gray-800 border border-gray-700"
-                />
+                      <div className="font-semibold text-primary">
+                        Data refresh
+                      </div>
 
-                <input
-                  type="number"
-                  placeholder="TVOC Gas"
-                  value={newFruit.gas}
-                  onChange={(e) =>
-                    setNewFruit({
-                      ...newFruit,
-                      gas: e.target.value,
-                    })
-                  }
-                  className="w-full p-3 rounded-xl bg-gray-800 border border-gray-700"
-                />
+                      <p className="text-muted">
+                        Live sensor data refreshes
+                        automatically when your
+                        backend pushes updates.
+                      </p>
 
-                <input
-                  type="text"
-                  placeholder="Image URL"
-                  value={newFruit.image}
-                  onChange={(e) =>
-                    setNewFruit({
-                      ...newFruit,
-                      image: e.target.value,
-                    })
-                  }
-                  className="w-full p-3 rounded-xl bg-gray-800 border border-gray-700"
-                />
+                    </div>
+
+
+                    {/* NOTIFICATIONS */}
+
+                    <div className="glass-panel rounded-2xl p-4">
+
+                      <div className="font-semibold text-primary">
+                        Notifications
+                      </div>
+
+
+                      <p className="text-muted">
+                        Manage browser notifications
+                        and status alerts.
+                      </p>
+
+
+                      <button
+                        onClick={
+                          handleEnablePushNotifications
+                        }
+                        disabled={
+                          isEnablingPush
+                        }
+                        className="mt-3 rounded-2xl px-4 py-2 text-sm font-semibold text-slate-950 transition disabled:opacity-60"
+                        style={{
+                          background:
+                            "linear-gradient(120deg, #a892ff, #2dd4bf)",
+                        }}
+                      >
+                        {isEnablingPush
+                          ? "Requesting..."
+                          : "Enable push notifications"}
+                      </button>
+
+                    </div>
+
+                  </div>
+                </div>
+
+
+                {/* SYSTEM SETTINGS */}
+
+                <div className="glass-panel-strong rounded-[28px] p-6 shadow-glass">
+
+                  <h3 className="font-display text-xl font-semibold">
+                    System Settings
+                  </h3>
+
+
+                  <div className="mt-6 space-y-4 text-sm text-muted">
+
+                    <div className="glass-panel rounded-2xl p-4">
+
+                      <div className="font-semibold text-primary">
+                        Dashboard layout
+                      </div>
+
+
+                      <p>
+                        Use the sidebar to switch
+                        between views and keep
+                        metrics visible at a glance.
+                      </p>
+
+                    </div>
+
+
+                    <div className="glass-panel rounded-2xl p-4">
+
+                      <div className="font-semibold text-primary">
+                        Alerts
+                      </div>
+
+
+                      <p>
+                        Alerts appear as soon as
+                        conditions are detected or
+                        FCM notifications arrive.
+                      </p>
+
+                    </div>
+
+
+                    <div className="glass-panel rounded-2xl p-4">
+
+                      <div className="font-semibold text-primary">
+                        Profile
+                      </div>
+
+
+                      <p>
+                        Edit user information in
+                        your auth provider if
+                        connected.
+                      </p>
+
+                    </div>
+
+                  </div>
+                </div>
 
               </div>
+            )}
 
-              {/* BUTTONS */}
-              <div className="flex gap-4 mt-6">
-
-                <button
-                  onClick={addFruit}
-                  className="flex-1 bg-cyan-500 hover:bg-cyan-600 py-3 rounded-2xl font-semibold"
-                >
-                  Add Fruit
-                </button>
-
-                <button
-                  onClick={() => setShowModal(false)}
-                  className="flex-1 bg-red-500 hover:bg-red-600 py-3 rounded-2xl font-semibold"
-                >
-                  Cancel
-                </button>
-
-              </div>
-
-            </div>
-
-          </div>
-
-        )}
-
-        {/* FOOTER */}
-        <div className="mt-16 text-center text-gray-500 text-lg">
-          Smart IoT Fruit Monitoring System
+          </main>
         </div>
-
       </div>
     </div>
   );

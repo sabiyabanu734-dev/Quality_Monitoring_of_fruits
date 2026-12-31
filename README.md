@@ -27,9 +27,10 @@ ESP32 -- POST /api/sensor-data --> Express API
                                       |
                                       v
                          Firestore: sensorData
-                                      |
-                                      v
-                         FCM notification on status change
+
+React dashboard -- polls GET /api/sensor-data --> Express API
+
+Status changes can also trigger FCM notifications for registered tokens.
 ```
 
 ## Requirements
@@ -47,6 +48,18 @@ backend/firebase/serviceAccountKey.json
 ```
 
 The backend requires this file at startup. It is ignored by Git; do not commit or share it.
+
+Create a Firebase web app and enable Cloud Messaging. For browser push
+notifications, create
+`fruit_monitoring_system/.env.local` from `.env.example` and fill in the Firebase
+web app values and VAPID key. The Firebase config in
+`fruit_monitoring_system/public/firebase-messaging-sw.js` must use the same
+project values. In PowerShell, create the local environment file with:
+
+```powershell
+cd fruit_monitoring_system
+Copy-Item .env.example .env.local
+```
 
 ## Run the backend
 
@@ -80,6 +93,7 @@ Available backend routes:
 
 - `GET /` — backend health check
 - `POST /api/sensor-data` — submit temperature, humidity, CO2, and TVOC readings
+- `GET /api/sensor-data` — retrieve saved readings, newest first
 - `POST /api/notifications/register-token` — register an FCM token
 
 `POST /api/sensor-data` requires all four sensor fields and converts them to
@@ -106,10 +120,10 @@ npm run build
 npm run preview
 ```
 
-The dashboard currently displays in-memory sample fruit data. Its API helper
-requests `GET /api/fruits`, but the backend does not implement that endpoint
-and the dashboard is not yet connected to the sensor API, so it does not show
-live sensor readings.
+The dashboard polls `GET /api/sensor-data` every five seconds and displays
+readings saved by the backend. Its login is a local demo stored in browser
+storage; it is not production authentication. Enable browser notifications in
+the dashboard to register its FCM token with the backend.
 
 ## Build, upload, and monitor the ESP32
 
@@ -172,6 +186,9 @@ helper; the current sensor route uses the fixed predictions above.
   status, estimated days, confidence, per-parameter statuses, notification
   state, and timestamp.
 - `fcmTokens` stores registered FCM tokens and their creation time.
+
+The frontend is the `fruit_monitoring_system/` app. `Frontend/` remains a
+separate scaffold.
 
 ## Hardware connections
 
