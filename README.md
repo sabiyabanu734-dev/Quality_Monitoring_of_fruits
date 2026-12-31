@@ -13,6 +13,25 @@ Frontend/                 Separate Vite/Firebase scaffold
 
 `Frontend/` is a separate scaffold; the runnable dashboard is in `fruit_monitoring_system/`.
 
+## System flow
+
+```text
+DHT11 + CCS811
+      |
+      v
+ESP32 -- POST /api/sensor-data --> Express API
+                                      |
+                                      v
+                         Validate readings and calculate
+                         banana status and prediction
+                                      |
+                                      v
+                         Firestore: sensorData
+                                      |
+                                      v
+                         FCM notification on status change
+```
+
 ## Requirements
 
 - Node.js 18 or newer and npm
@@ -35,9 +54,12 @@ From the repository root, open a terminal:
 
 ```powershell
 cd backend
-npm ci
+npm install
 node .\src\server.js
 ```
+
+The checked-in backend lockfile does not contain the dependency tree, so use
+`npm install` rather than `npm ci` for the backend.
 
 The API listens on port `5000`. In another terminal, check that it is running:
 
@@ -60,6 +82,13 @@ Available backend routes:
 - `POST /api/sensor-data` — submit temperature, humidity, CO2, and TVOC readings
 - `POST /api/notifications/register-token` — register an FCM token
 
+`POST /api/sensor-data` requires all four sensor fields and converts them to
+numbers. It returns `400` if a field is missing or is not numeric. Valid
+readings are classified, saved to the `sensorData` Firestore collection with
+their status and prediction, and may trigger an FCM notification when the
+current or predicted status changes. The first reading also triggers a
+notification if its status is `spoiling` or `spoiled`.
+
 ## Run the dashboard
 
 Open a second terminal from the repository root:
@@ -77,7 +106,10 @@ npm run build
 npm run preview
 ```
 
-The dashboard's API helper currently requests `GET /api/fruits`, which is not yet implemented by the backend. The dashboard can run, but that request will not return live backend data until the API integration is completed.
+The dashboard currently displays in-memory sample fruit data. Its API helper
+requests `GET /api/fruits`, but the backend does not implement that endpoint
+and the dashboard is not yet connected to the sensor API, so it does not show
+live sensor readings.
 
 ## Build, upload, and monitor the ESP32
 
@@ -100,10 +132,65 @@ pio device monitor -e esp32dev
 
 The serial monitor runs at `115200` baud. PlatformIO installs the dependencies from `platformio.ini` during the first build. Close the monitor before uploading again.
 
+The firmware sends JSON in this shape:
+
+```json
+{
+  "temperature": 22.0,
+  "humidity": 60.0,
+  "co2": 400,
+  "tvoc": 10,
+  "fruit": "Unknown"
+}
+```
+
+The backend uses the four numeric sensor fields; it assigns the stored fruit
+name as `banana`.
+
+## Banana status and prediction
+
+The backend classifies temperature, humidity, CO2, and TVOC using
+`backend/src/config/fruitThresholds.js`. Each `fresh` parameter adds 0 points,
+each `spoiling` parameter adds 1 point, and each `spoiled` parameter adds 2
+points. A total of 0 is `fresh`, 1–3 is `spoiling`, and 4 or more is `spoiled`.
+Individual parameter statuses are also saved with each reading.
+
+The status helper returns these fixed predictions:
+
+| Current status | Estimated days | Predicted status | Confidence |
+| --- | ---: | --- | ---: |
+| Fresh | 5 | Spoiling | 85% |
+| Spoiling | 2 | Spoiled | 80% |
+| Spoiled | 0 | Spoiled | 95% |
+
+`backend/src/services/shelfLife.js` contains a separate sensor-based shelf-life
+helper; the current sensor route uses the fixed predictions above.
+
+## Firestore collections
+
+- `sensorData` stores sensor readings, the fruit name, current and predicted
+  status, estimated days, confidence, per-parameter statuses, notification
+  state, and timestamp.
+- `fcmTokens` stores registered FCM tokens and their creation time.
+
+## Hardware connections
+
+| Component | Connection |
+| --- | --- |
+| DHT11 data | GPIO 4 |
+| CCS811 SDA | GPIO 21 |
+| CCS811 SCL | GPIO 22 |
+| Serial monitor | 115200 baud |
+| Sensor interval | 5000 ms |
+
+Use the computer's LAN IP in `SERVER_URL`, not `localhost`; the ESP32 and
+backend computer must be on the same network, and TCP port `5000` must be
+reachable through the firewall.
+
 ## Security
 
 - Do not commit `.env` files, Firebase service-account JSON files, API keys, or Wi-Fi passwords.
-- The checked-in ESP32 configuration contains placeholder Wi-Fi values; replace them only for local testing and do not commit real credentials.
+- The checked-in ESP32 configuration contains placeholder Wi-Fi values; set local values before flashing and do not commit real credentials.
 - Rotate credentials if they have been exposed.
 
 ## License
